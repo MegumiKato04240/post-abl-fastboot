@@ -24,9 +24,9 @@
 
 - `sm8550/xiaomi-fuxi`（Xiaomi 13 / `fuxi` / 型号 `2211133C`，SM8550 / `KailuaPkg`）：
   - 详细适配说明见 [Xiaomi 13 适配说明](xiaomi-fuxi.md)。
-  - 锁定 HyperOS `OS4.0.3.0.XMCCNXM`（Android 17）单一原厂固件基线，通过统一 `extract_dxe.py` 提取 65 个原厂 DXE 与 54 个 RawFiles。
-  - 采用最小侵入 Post-ABL 补丁策略（7 个驱动、12 处补丁点），针对 `ProjectInfoDxe` Post-ABL ADC 失败保留 `QcomChargerDxeLA` 项目编号回退，并在 `PmicDxe` 先于存储驱动加载的前提下省略 `GlinkDxe` 与 `QRKSDxe`。
-  - 当前状态：离线干净构建与全量脚本校验通过，实机 `fastboot boot` 临时启动验证进行中（`⌛️`）。
+  - 锁定 HyperOS `OS4.0.3.0.XMCCNXM`（Android 17）单一原厂固件基线，通过统一 `extract_dxe.py` 提取 64 个原厂 DXE 与 54 个 RawFiles。
+  - 采用最小侵入 Post-ABL 补丁策略（7 个驱动、13 处补丁点），针对 ADC 读取报错保留 `QcomChargerDxeLA` 项目编号回退，并在 `PmicDxe` 先于存储驱动加载的前提下省略 `GlinkDxe` 与 `QRKSDxe`。
+  - 当前状态：离线干净构建与全量脚本校验通过，实机 `fastboot boot` 临时启动尚未稳定（`⌛️`）。
 - `sm8550/xiaomi-vermeer`（Redmi K70 / `vermeer` / 型号 `23113RKC6C`，SM8550 / `KailuaPkg`）：
   - 详细构建记录见 [Redmi K70 适配说明](xiaomi-vermeer.md)。
   - 锁定 HyperOS `OS3.0.308.0.WNKCNXM`（Android 16）单一原厂固件基线；`uefi.elf`、`vendor_boot.img` 与 Android DTB 的 SHA-256 均锁定在 `config/devices/sm8550/xiaomi-vermeer.json`。

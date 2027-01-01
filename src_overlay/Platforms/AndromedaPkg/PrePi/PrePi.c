@@ -256,7 +256,12 @@ PrePiMain (
   }
   PrePiScreenMark ("PrePi: before PlatformPeim\r\n");
   Status = PlatformPeim ();
-  ASSERT_EFI_ERROR (Status);
+  if (EFI_ERROR (Status)) {
+    PrePiScreenMark ("PrePi: PlatformPeim FAILED\r\n");
+    DEBUG ((EFI_D_ERROR, "PlatformPeim failed: %r\n", Status));
+    CpuDeadLoop ();
+    return;
+  }
   PrePiScreenMark ("PrePi: PlatformPeim OK\r\n");
   if (FixedPcdGetBool (PcdPablEarlyVerboseScreenLog)) {
     DEBUG ((EFI_D_INFO, "PrePi: PlatformPeim OK\n"));

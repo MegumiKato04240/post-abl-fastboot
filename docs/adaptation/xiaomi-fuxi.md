@@ -31,7 +31,7 @@
 
 本方案相对旧分支的核心差异：
 
-- 电池/充电部分按 fuxi 实机证据保留 `ProjectInfoDxe` 省略与 `0x07F04` 项目编号回退：实机 DXE 日志证明原厂 `ProjectInfoDxe` 在 Post-ABL 会因读取 ADC 通道失败而退出（`ProjectInfoGetAdcReading: failed to read ADC Channel!` → `EFI_GetProject failed` → `Device Error`），因此不像 K70 那样加载它，而是对 `QcomChargerDxeLA` 的 `0x07F04` 返回 `PlatformM3`（2），并保留 Battery ID 50000Ω（`0x0D980`）与温度固定 25°C（`0x0DDBC`、`0x0DDC4`），共 4 处。
+- 当前省略 `ProjectInfoDxe`。早期日志中 ADC 报错后的 `Device Error` 加载地址对应 `QcomChargerDxeLA`，尚无法据此认定哪个模块触发重启。作为待验证的回退方案，对 `QcomChargerDxeLA` 的 `0x07F04` 返回 `PlatformM3`（2），并保留 Battery ID 50000Ω（`0x0D980`）与温度固定 25°C（`0x0DDBC`、`0x0DDC4`），共 4 处。
 - 共 7 个驱动、13 处补丁点（旧测试分支曾达 8 个驱动、40 处补丁点，`UFSDxe` 单驱动 20 处）：
   - `ClockDxe`：仅将 `0x0C52C` 的关闭 DCD 依赖时钟调用（`bl 0x5d80`）替换为 `nop`（`1f2003d5`），保留 `ClockDCDEnableDependencies` 使能循环。替换旧版 `0x0C484` 跳过整个使能与关闭循环的做法。
   - `SPMIDxe`：仅在 `0x02EAC` 返回 0（`00008052c0035fd6`）拦截写入口，去掉旧版额外的 `0x01554`。
@@ -58,13 +58,15 @@ bash scripts/build.sh --target sm8550/xiaomi-fuxi --clean
 python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
 ~~~
 
-脚本 `scripts/verify_rebuilt_images.py` 在通用校验之外额外锁定本机型的最小补丁表、`ProjectInfoDxe` 入包、`UFSDxe` 补丁后哈希以及上游原生锁状态日志，并禁止重新引入旧 `devinfo+abl` 补丁标记。
+脚本 `scripts/verify_rebuilt_images.py` 在通用校验之外额外锁定本机型的最小补丁表、排除 `ProjectInfoDxe`、`UFSDxe` 补丁后哈希以及上游原生锁状态日志，并禁止重新引入旧 `devinfo+abl` 补丁标记。
 
 ## 当前验证状态
 
 截至 2027 年 1 月 1 日：
 
 - 统一提取脚本已通过 64 个原厂 DXE（7 个驱动严格按 13 处补丁点修补）、54 个 RawFiles 与目标 Android DTB 的基线及哈希校验，并导出确定性最小种子包。
-- 初版纯 K70 补丁组合（12 点、加载 `ProjectInfoDxe`）在最新主线上干净构建通过：第 1 次临时启动成功（约 18 秒枚举 PABL USB，原生锁状态逻辑给出 `devinfo-part` / `unlocked=yes`，无需 `devinfo+abl` 补丁），但日志显示 `ProjectInfoDxe` 因 ADC 读取失败退出且 `battery-voltage` 为 0；第 2 次热复位临时启动在 PrePi 早期阶段未能返回 Fastboot，随后按超时逻辑停止测试。据此补入上节所述 fuxi 实测所需的项目编号回退、有界 HOB 遍历与热复位参数并复测。
+- 初版纯 K70 补丁组合（12 点、加载 `ProjectInfoDxe`）在最新主线上干净构建通过：第 1 次临时启动成功（约 18 秒枚举 PABL USB，原生锁状态逻辑给出 `devinfo-part` / `unlocked=yes`，无需 `devinfo+abl` 补丁），但出现 ADC 错误，电压读数为零。第二次没能枚举 Fastboot，照片最后一行无法确定具体卡点。
+- 旧版 v2.1.0 HOB 诊断镜像首次及追加三次均成功。主线 `58dce8a` 两次未枚举 PABL Fastboot，设备回到 Android，用户观察到黄色日志。尚未获得本次异常寄存器。
+- HOB 回归测试可运行 `python3 scripts/fuxi/test_hob_walk.py --edk2-root "$WORK_DIR/mu_aloha_platforms"`。若 PlatformPeim 返回错误，PrePi 停止并显示 FAILED，此时需单独长按电源键恢复。
 - 在基于上游 `main`（`ef19302`，非浅克隆）的干净分支与独立 WSL ext4 构建工作区上完成 `--clean` 干净构建，`verify_rebuilt_images.py` 输出 `ALL VERIFICATION CHECKS PASSED.`。
 - 尚未写入任何手机分区，NO_AVB 零空洞重命名（`xbmeta_a`）或 AVB2 透传所需的 ABL 兼容性仍需独立核实后再评估，当前仅适合通过 `fastboot boot` 做内存临时试机。

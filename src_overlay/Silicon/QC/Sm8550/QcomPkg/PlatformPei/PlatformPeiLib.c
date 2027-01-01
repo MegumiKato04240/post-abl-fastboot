@@ -177,7 +177,7 @@ BuildMemHobForFv (IN UINT16 Type)
   End = (UINTN)Handoff->EfiEndOfHobList;
   Header = (EFI_HOB_GENERIC_HEADER *)End;
   if (Header->HobType != EFI_HOB_TYPE_END_OF_HOB_LIST ||
-      Header->HobLength != sizeof (*Header)) {
+      Header->HobLength != sizeof (*Header) || Header->Reserved != 0U) {
     return EFI_COMPROMISED_DATA;
   }
 
@@ -212,11 +212,17 @@ BuildMemHobForFv (IN UINT16 Type)
         if (Pass == 0) {
           FvCount++;
         } else {
-          FreeBytes = Handoff->EfiFreeMemoryTop - Handoff->EfiEndOfHobList;
+          UINT64 AllocationEnd = Handoff->EfiEndOfHobList;
+
+          FreeBytes = Handoff->EfiFreeMemoryTop - Handoff->EfiFreeMemoryBottom;
           if (FreeBytes < sizeof (EFI_HOB_MEMORY_ALLOCATION)) {
             return EFI_OUT_OF_RESOURCES;
           }
           BuildMemoryAllocationHob (Fv->BaseAddress, Rounded, EfiBootServicesData);
+          if (Handoff->EfiEndOfHobList != AllocationEnd + sizeof (EFI_HOB_MEMORY_ALLOCATION) ||
+              Handoff->EfiFreeMemoryBottom != Handoff->EfiEndOfHobList + sizeof (*Header)) {
+            return EFI_OUT_OF_RESOURCES;
+          }
         }
       }
       Cursor += Length;
