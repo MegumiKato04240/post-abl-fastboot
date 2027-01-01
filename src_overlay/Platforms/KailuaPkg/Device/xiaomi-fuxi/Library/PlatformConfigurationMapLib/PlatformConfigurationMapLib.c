@@ -11,7 +11,7 @@ static CONFIGURATION_DESCRIPTOR_EX gDeviceConfigurationDescriptorEx[] = {
     {"DetectRetailUserAttentionHotkey", 0x00},
     {"DetectRetailUserAttentionHotkeyCode", 0x17},
     {"DloadCookieAddr", 0x01FD9000},
-    {"DloadCookieValue", 0x30},
+    {"DloadCookieValue", 0x0},      /* avoid non-displaying 900E dload cookie on warm reset */
     {"EarlyInitCoreCnt", 1},
     {"EnableACPIFallback", 0x0},
     {"EnableDisplayImageFv", 0x0},
@@ -25,7 +25,7 @@ static CONFIGURATION_DESCRIPTOR_EX gDeviceConfigurationDescriptorEx[] = {
     {"EnableUfsIOC", 1},
     {"EnableUefiSecAppDebugLogDump", 0x0},
     {"EnableVariablePolicyEngine", 0},
-    {"LoadAutoImageInPILFlag", 0x1},
+    {"LoadAutoImageInPILFlag", 0x0}, /* avoid PILDxe TargetPanic loop on ABL image load failure */
     {"MaxCoreCnt", 8},
     {"MaxLogFileSize", 0x400000},
     {"NumActiveCores", 8},

@@ -70,7 +70,7 @@
       "UFSDxe": "dd3756b93517bb7bafa94b7d55890cba3b864f01e148036f07afec2553259f1e",
       "PmicDxe": "35cb4c7fc089e0fd6687d6cbeb7308a363d8a01efc5290c2c1793bca6a898cd2",
       "QcomWDogDxe": "fdc1df65e4a809fb0f6e6dfda98c583ef1d0d4448a009064b7e125917db62d9f",
-      "QcomChargerDxeLA": "5d0c92aa157cb60a0c672ae5149d269ddb5bfbb14fe88a92a1a4486f08323566",
+      "QcomChargerDxeLA": "de32875e9981db7e74c907b7f8cedf0b029536a0b0afa0ef143a011268211a8e",
       "UsbConfigDxe": "1444e1cd90ef38c460240f1acbb8cc5a1059a10c5a6747f4413830db02336c4f"
     }
   },
@@ -88,6 +88,7 @@
     "banner_model": "Xiaomi 13",
     "local_extracted_dir": null,
     "omitted_dxe_guids": [
+      "0a8d6360-7ef3-11ea-b20f-b3a524584400",
       "7942a7eb-b7d5-4e2e-b908-831e4de55b58",
       "3cf7f36e-5a97-496a-bb4b-d4f9937fa311",
       "4138022f-06c7-4f79-9c94-7e33b511a4e7",
@@ -104,8 +105,7 @@
       "QcomWDogDxe": "040e1e61-0afb-411b-9ec9-00f3fc59cc13",
       "ClockDxe": "4db5dea6-5302-4d1a-8a82-677a683b0d29",
       "UFSDxe": "0d35cd8e-97ea-4f9a-96af-0f0d89f76567",
-      "UsbConfigDxe": "cd823a4d-7dec-4531-ae5d-4134fa4127b8",
-      "ProjectInfoDxe": "0a8d6360-7ef3-11ea-b20f-b3a524584400"
+      "UsbConfigDxe": "cd823a4d-7dec-4531-ae5d-4134fa4127b8"
     },
     "required_raw_files": [
       "Panel_M3_38_0c_0a_dsc_cmd.xml",
@@ -192,6 +192,10 @@
         ]
       ],
       "QcomChargerDxeLA": [
+        [
+          "0x07F04",
+          "48008052080000b9e0031faac0035fd6"
+        ],
         [
           "0x0D980",
           "600000b4096a9852090000b9e0031faac0035fd6"
