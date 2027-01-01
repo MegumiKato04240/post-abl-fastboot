@@ -14,6 +14,7 @@
 - Xiaomi MIX Flip 2（`sm8750/xiaomi-bixi`）
 - Xiaomi 12S（`sm8475/xiaomi-mayfly`）
 - Redmi K70（`sm8550/xiaomi-vermeer`）
+- Xiaomi 13（`sm8550/xiaomi-fuxi`）
 
 的硬件规格、内存窗口、Post-ABL DXE 兼容性补丁细节、OTA 映射与验证清单。
 
@@ -21,6 +22,11 @@
 
 除平板设备 Xiaomi Pad 8 Pro（`sm8750/xiaomi-piano`，保持默认 `0`）外，以下全部小米手机机型均已启用 `PcdPablTopSafeAreaPx = 120` 顶部安全区（`verify.top_safe_area_px: 120`）以规避居中挖孔摄像头。
 
+- `sm8550/xiaomi-fuxi`（Xiaomi 13 / `fuxi` / 型号 `2211133C`，SM8550 / `KailuaPkg`）：
+  - 详细适配说明见 [Xiaomi 13 适配说明](xiaomi-fuxi.md)。
+  - 锁定 HyperOS `OS4.0.3.0.XMCCNXM`（Android 17）单一原厂固件基线，通过统一 `extract_dxe.py` 提取 65 个原厂 DXE 与 54 个 RawFiles。
+  - 采用最小侵入 Post-ABL 补丁策略（7 个驱动、12 处补丁点），加载原厂 `ProjectInfoDxe`，并在 `PmicDxe` 先于存储驱动加载的前提下省略 `GlinkDxe` 与 `QRKSDxe`。
+  - 当前状态：离线干净构建与全量脚本校验通过，实机 `fastboot boot` 临时启动验证进行中（`⌛️`）。
 - `sm8550/xiaomi-vermeer`（Redmi K70 / `vermeer` / 型号 `23113RKC6C`，SM8550 / `KailuaPkg`）：
   - 详细构建记录见 [Redmi K70 适配说明](xiaomi-vermeer.md)。
   - 锁定 HyperOS `OS3.0.308.0.WNKCNXM`（Android 16）单一原厂固件基线；`uefi.elf`、`vendor_boot.img` 与 Android DTB 的 SHA-256 均锁定在 `config/devices/sm8550/xiaomi-vermeer.json`。
@@ -405,6 +411,7 @@ python scripts\extract_dxe.py --device sm8750/xiaomi-warsaw --firmware <path_to_
 python scripts\extract_dxe.py --device sm8750/xiaomi-bixi --firmware <path_to_bixi_images_OS4.0.4.0.XOHCNXM.tgz> --skip-if-cached
 python scripts\extract_dxe.py --device sm8475/xiaomi-mayfly --firmware <path_to_FACTORY-MAYFLY-22.06.22_12.0> --skip-if-cached
 python scripts\extract_dxe.py --device sm8550/xiaomi-vermeer --firmware <path_to_vermeer_images_OS3.0.308.0.WNKCNXM.tgz> --skip-if-cached
+python scripts\extract_dxe.py --device sm8550/xiaomi-fuxi --firmware <path_to_fuxi_images_OS4.0.3.0.XMCCNXM> --skip-if-cached
 
 # 或使用通用归档提取工具单独从 .tgz 中秒级提取所需原始镜像（--print-cmd 可打印原生 tar -xzf 命令）
 python scripts\firmware_archive.py --archive <path_to_xiaomi_fastboot_rom.tgz> --out-dir extracted_rom_min --preset dxe

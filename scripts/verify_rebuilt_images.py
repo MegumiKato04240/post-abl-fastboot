@@ -1212,6 +1212,49 @@ def verify_oem_capabilities(img_path: Path, cfg: dict, ll_pe: bytes) -> None:
         )
 
 
+def verify_fuxi_upstream_profile(
+    cfg: dict,
+    inner_by_guid: dict,
+    ll_pe: bytes,
+) -> None:
+    """Lock xiaomi-fuxi to the upstream minimal Post-ABL patch set and stock handoff logic."""
+    expected_patches = {
+        "ClockDxe": [["0x0C52C", "1f2003d5"]],
+        "SPMIDxe": [["0x02EAC", "00008052c0035fd6"]],
+        "PmicDxe": [["0x14744", "00008052c0035fd6"], ["0x1CAF4", "00008052c0035fd6"]],
+        "UFSDxe": [["0x09574", "210080d225050094"], ["0x09E30", "00008052c0035fd6"]],
+        "UsbConfigDxe": [["0x03F70", "96000014"], ["0x0538C", "0e000014"]],
+        "QcomChargerDxeLA": [
+            ["0x0D980", "600000b4096a9852090000b9e0031faac0035fd6"],
+            ["0x0DDBC", "e0031faa"],
+            ["0x0DDC4", "22038052"],
+        ],
+        "QcomWDogDxe": [["0x02378", "00008052c0035fd6"]],
+    }
+    assert cfg["verify"].get("dxe_binary_patches") == expected_patches, (
+        "xiaomi-fuxi must keep the reviewed 7-driver / 12-point minimal Post-ABL patch set"
+    )
+    project_guid = "0a8d6360-7ef3-11ea-b20f-b3a524584400"
+    omitted = {g.lower() for g in (cfg["verify"].get("omitted_dxe_guids") or [])}
+    required = {g.lower() for g in (cfg["verify"].get("required_dxe_guids") or {}).values()}
+    assert project_guid not in omitted and project_guid in required and project_guid in inner_by_guid, (
+        "xiaomi-fuxi must load stock ProjectInfoDxe instead of stubbing QcomCharger project lookup"
+    )
+    ufs_guid = "0d35cd8e-97ea-4f9a-96af-0f0d89f76567"
+    ufs_file = inner_by_guid[ufs_guid]
+    ufs_pe = next(s["data"] for s in ufs_file["sections"] if s["type"] in (0x10, 0x12))
+    expected_ufs_sha = cfg["firmware_extract"]["patched_dxe_sha256"]["UFSDxe"].lower()
+    assert sha256_bytes(ufs_pe) == expected_ufs_sha, (
+        "Packaged UFSDxe does not match the locked minimal 2-point patched binary"
+    )
+    assert b"devinfo partition reports locked" in ll_pe, (
+        "LinuxLoader is missing upstream StockABL unlock handoff reconciliation"
+    )
+    assert b"devinfo+abl" not in ll_pe, (
+        "LinuxLoader must not reintroduce the legacy custom devinfo+abl patch"
+    )
+
+
 def inspect_target_image(img_path: Path, cfg: dict) -> dict:
     boot = parse_bootimg(img_path)
     expected_hv = device_config.parse_int(cfg["bootimg"]["header_version"])
@@ -1304,6 +1347,8 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
         img_path, cfg, pei_pe, fb_pe, ram_pe, smbios_pe, ll_pe, cpudxe_pe, dxe_pe
     )
     verify_oem_capabilities(img_path, cfg, ll_pe)
+    if cfg["soc"] == "sm8550" and cfg["device"] == "xiaomi-fuxi":
+        verify_fuxi_upstream_profile(cfg, inner_by_guid, ll_pe)
 
     vcfg = cfg["verify"]
     overlay_dir, dxe_ref_dir = resolve_device_dirs(cfg)

@@ -1,0 +1,69 @@
+# Xiaomi 13（`xiaomi-fuxi` / SM8550）PABL-FB 适配说明
+
+[返回 README](../../README.md) | [小米（Xiaomi）设备适配速查](xiaomi.md) | [新设备适配完整指南](new-device-guide.md)
+
+本文档记录 Xiaomi 13（`fuxi` / 型号 `2211133C`）按上游最新 `main` 与 Redmi K70（`xiaomi-vermeer`）结构重建的适配档案与验证状态。设备档案位于 `config/devices/sm8550/xiaomi-fuxi.json`。
+
+## 设备与固件基线
+
+| 项目 | 参数 |
+| --- | --- |
+| 设备档案 | `config/devices/sm8550/xiaomi-fuxi.json` |
+| 机型 / 代号 / 型号 | Xiaomi 13 / `fuxi` / `2211133C` |
+| SoC / 平台包 | SM8550 / `KailuaPkg` |
+| 原厂固件基线 | HyperOS `OS4.0.3.0.XMCCNXM`（Android 17） |
+| 显示 | `1080x2400` CMD OLED（`Panel_M3_38_0c_0a_dsc_cmd.xml`），顶部挖孔安全区 `120` px |
+| 启动镜像 | BootImg v4，pagesize 4096；输出 `uefi_fuxi_nosb_v4.img` |
+| OEM 配置 | `OemPlatformLibXiaomi`，`fastboot_hotkey: vol_up_down`，`boot_hw_wdog_guard: false`，`supports_no_avb: true` |
+| 覆盖层 | 上游 `main` 的公共 `KailuaPkg` + `Device/xiaomi-fuxi/` 纯源码覆盖层 |
+
+原厂固件基线哈希写入 `firmware_extract` 并由 `scripts/extract_dxe.py` 强校验：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `uefi.img`（裁剪 ELF 零填充后） | `80d1e59ac08c537d9bfb6b12bd6d595fa1831841ffd8d1cdf7694837586ca5bd` |
+| `vendor_boot.img` | `f38a49e799c030ec31dd3157f2abb1d19058a3a2dd9b71b1e1bff4bf7cb01644` |
+| Android DTB（根型号 `Qualcomm Technologies, Inc. Kalama v2 SoC`） | `a4da2abd854091c425019b66a1892e75efe47110872893bf4d11e8724033fc74` |
+
+## 最小 Post-ABL 驱动补丁原则
+
+与 K70 新适配思路一致，仅保留语义明确的最小补丁集，不提交任何 OEM `.efi`、`.depex`、Android DTB 或分区表进 Git；本地提取产物存放在 `extracted/sm8550/xiaomi-fuxi/`（已被 `.gitignore` 忽略）。
+
+本方案相对旧分支的核心差异：
+
+- 加载原厂 `ProjectInfoDxe`（GUID `0a8d6360-7ef3-11ea-b20f-b3a524584400`），不再省略它并对 `QcomChargerDxeLA` 的 `0x07F04` 项目查询函数打桩。原厂驱动发布 `64ebea42-7f8a-11ea-b9f7-2bbc473ae44b` 协议供充电驱动查询项目代号。
+- 共 7 个驱动、12 处补丁点（旧测试分支曾达 8 个驱动、40 处补丁点，`UFSDxe` 单驱动 20 处）：
+  - `ClockDxe`：仅将 `0x0C52C` 的关闭 DCD 依赖时钟调用（`bl 0x5d80`）替换为 `nop`（`1f2003d5`），保留 `ClockDCDEnableDependencies` 使能循环。替换旧版 `0x0C484` 跳过整个使能与关闭循环的做法。
+  - `SPMIDxe`：仅在 `0x02EAC` 返回 0（`00008052c0035fd6`）拦截写入口，去掉旧版额外的 `0x01554`。
+  - `UFSDxe`：仅 `0x09574`（`210080d225050094`，以标志 1 调用 `0xaa0c`）与 `0x09E30`（`00008052c0035fd6`，跳过关闭例程 `0x176ac` 的唯一调用包装入口），去掉旧版 `0xFCF0` 跳板、`0x176AC` 入口覆写及全部 UIC 注入探针。反汇编确认 `0x176ac` 仅由 `0x9e38` 调用。
+  - `UsbConfigDxe`：保留指令对齐的 `0x03F70`、`0x0538C` 条件分支跳转，跳过二次 IOMMU 绑定和退出时的 USB0 关闭分支。
+  - `PmicDxe`：`0x14744`、`0x1CAF4`；`QcomWDogDxe`：`0x02378`。
+  - `QcomChargerDxeLA`：无 EXFG 外置电量计，因此保留 Battery ID 默认 50000Ω（`0x0D980`，落在配置 `RegularBatteryIdMin=15000`..`137000` 区间内）与温度固定 25°C（`0x0DDBC`、`0x0DDC4`）共 3 处，去掉 `0x07F04`。
+  - 不再对 `ResetRuntimeDxe` 打补丁。
+- 给 `ClockDxe`、`SPMIDxe`、`UFSDxe`、`QcomWDogDxe` 应用上述补丁后，得到的 `.efi` SHA-256 与 K70（`xiaomi-vermeer`）档案中的补丁后哈希完全相同；`PmicDxe` 与 `QcomChargerDxeLA` 因基线其他段不同或保留 Battery ID 补丁而与 K70 不同。
+- `APRIORI.inc` 按 K70 顺序将 `PmicDxe` 放在 `DiskIoDxe` / `UFSDxe` 之前（`I2CDxe` → `SPMIDxe` → `ResetRuntimeDxe` → `PmicDxe` → 存储驱动），并省略 `GlinkDxe`、`QRKSDxe` 与充电应用 `QcomChargerApp`。
+- `ACPI/DSDT.aml` 使用 36 字节开源头部桩，`DeviceTreeBlob/Linux/linux-fuxi.dtb` 使用 72 字节空 FDT 占位桩；`extra_submodules` 声明 `Platforms/SurfaceDuoACPI` 供脚本初始化上游 ACPI 子模块。
+- 锁状态直接沿用上游原生的 `DeviceInfoInit` 只读逻辑（原厂 `devinfo` 返回锁定时参考 StockABL handoff 修正内存 `is_unlocked`，不写回 `devinfo`）。早期屏幕日志 `PcdPablEarlyVerboseScreenLog` 在稳定性确认前保持开启，避免黑盒盲测。
+
+> **注意：由于 Battery Temperature 被替换为固定 25°C，Post-ABL / Fastboot 阶段软件层无法感知真实电池温度，严禁在高温或无人看管状态下长时间插线充电停留在 Fastboot 界面。** **fuxi 的 `boot_hw_wdog_guard` 为关闭状态，早期死循环不会由软件看门狗自动复位，遇到卡死只能单独长按电源键硬复位，严禁使用电源键 + 音量下组合键触发不断电热复位。**
+
+## 提取、构建与验证
+
+在 Linux / WSL 仓库根目录运行：
+
+~~~bash
+python3 scripts/extract_dxe.py --device sm8550/xiaomi-fuxi --firmware <OS4.0.3.0固件目录或种子包> --skip-if-cached
+bash scripts/build.sh --lock-status
+bash scripts/build.sh --target sm8550/xiaomi-fuxi --clean
+python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
+~~~
+
+脚本 `scripts/verify_rebuilt_images.py` 在通用校验之外额外锁定本机型的最小补丁表、`ProjectInfoDxe` 入包、`UFSDxe` 补丁后哈希以及上游原生锁状态日志，并禁止重新引入旧 `devinfo+abl` 补丁标记。
+
+## 当前验证状态
+
+截至 2027 年 1 月 1 日：
+
+- 统一提取脚本已通过 65 个原厂 DXE（7 个驱动严格按 12 处补丁点修补）、54 个 RawFiles 与目标 Android DTB 的基线及哈希校验，并导出确定性最小种子包。
+- 在基于上游 `main`（`ef19302`，非浅克隆）的干净分支与独立 WSL ext4 构建工作区上完成 `--clean` 干净构建，`verify_rebuilt_images.py` 输出 `ALL VERIFICATION CHECKS PASSED.`。
+- 尚未写入任何手机分区，NO_AVB 零空洞重命名（`xbmeta_a`）或 AVB2 透传所需的 ABL 兼容性仍需独立核实后再评估，当前仅适合通过 `fastboot boot` 做内存临时试机。
