@@ -60,6 +60,11 @@ python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
 
 脚本 `scripts/verify_rebuilt_images.py` 在通用校验之外额外锁定本机型的最小补丁表、排除 `ProjectInfoDxe`、`UFSDxe` 补丁后哈希以及上游原生锁状态日志，并禁止重新引入旧 `devinfo+abl` 补丁标记。
 
+## HOB 缓存失效修复
+
+实机阶段探针确认：`MemoryPeim` 创建 DXE Heap 的 Memory Allocation HOB 时表头正确（`0x0000000000300002`），全部内存映射 HOB 完成后仍正确，`ArmConfigureMmu` 调用前仍正确；但在 `ArmConfigureMmu` 返回后立即变为 `0x0000000000001000`，同时 HOB 列表末尾因页表分配从 `0xBAB00C98` 增至 `0xBAB01298`。页表分配路径已对新建页表执行缓存失效，但未失效预先写入的 HOB 列表，导致开启数据缓存后读到旧缓存行。
+
+修复位于 `src_overlay/MU_BASECORE/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c`：在 `ArmConfigureMmu` 开启数据缓存和 MMU 前，对 `EfiMemoryBottom..EfiFreeMemoryBottom` 的 HOB 区域调用 `InvalidateDataCacheRange`。带阶段探针的验证镜像连续 11 次临时启动均进入 PABL v3.1.0，未再出现 HOB 表头损坏。
 ## 当前验证状态
 
 截至 2027 年 1 月 1 日：
@@ -69,4 +74,4 @@ python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
 - 旧版 v2.1.0 HOB 诊断镜像首次及追加三次均成功。主线 `58dce8a` 两次未枚举 PABL Fastboot，设备回到 Android，用户观察到黄色日志。旧试机未留存异常寄存器。随后用 `412a324` 拍到充电初始化期间的 SPMI 访问异常。
 - HOB 回归测试可运行 `python3 scripts/fuxi/test_hob_walk.py --edk2-root "$WORK_DIR/mu_aloha_platforms"`。若 PlatformPeim 返回错误，PrePi 停止并显示 FAILED，此时需单独长按电源键恢复。
 - 在基于上游 `main`（`ef19302`，非浅克隆）的干净分支与独立 WSL ext4 构建工作区上完成 `--clean` 干净构建，`verify_rebuilt_images.py` 输出 `ALL VERIFICATION CHECKS PASSED.`。
-- 尚未写入任何手机分区，NO_AVB 零空洞重命名（`xbmeta_a`）或 AVB2 透传所需的 ABL 兼容性仍需独立核实后再评估，当前仅适合通过 `fastboot boot` 做内存临时试机。
+- 2027-01-02：定位并修复 `ArmConfigureMmu` 启用缓存后暴露 HOB 列表陈旧缓存行的问题；带探针镜像连续 11 次临时启动进入 PABL v3.1.0。尚未写入任何手机分区，NO_AVB 零空洞重命名（`xbmeta_a`）或 AVB2 透传所需的 ABL 兼容性仍需独立核实后再评估，当前仅适合通过 `fastboot boot` 做内存临时试机。
