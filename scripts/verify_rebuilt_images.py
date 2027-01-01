@@ -1221,7 +1221,7 @@ def verify_fuxi_upstream_profile(
     """Lock xiaomi-fuxi to its minimal fuxi-verified Post-ABL profile."""
     expected_patches = {
         "ClockDxe": [["0x0C52C", "1f2003d5"]],
-        "SPMIDxe": [["0x02EAC", "00008052c0035fd6"]],
+        "SPMIDxe": [["0x01554", "00008052c0035fd6"], ["0x02EAC", "00008052c0035fd6"]],
         "PmicDxe": [["0x14744", "00008052c0035fd6"], ["0x1CAF4", "00008052c0035fd6"]],
         "UFSDxe": [["0x09574", "210080d225050094"], ["0x09E30", "00008052c0035fd6"]],
         "UsbConfigDxe": [["0x03F70", "96000014"], ["0x0538C", "0e000014"]],
@@ -1234,7 +1234,7 @@ def verify_fuxi_upstream_profile(
         "QcomWDogDxe": [["0x02378", "00008052c0035fd6"]],
     }
     assert cfg["verify"].get("dxe_binary_patches") == expected_patches, (
-        "xiaomi-fuxi must keep the reviewed 7-driver / 13-point minimal Post-ABL patch set"
+        "xiaomi-fuxi must keep the reviewed 7-driver / 14-point minimal Post-ABL patch set"
     )
     project_guid = "0a8d6360-7ef3-11ea-b20f-b3a524584400"
     omitted = {g.lower() for g in (cfg["verify"].get("omitted_dxe_guids") or [])}

@@ -66,7 +66,7 @@
     },
     "patched_dxe_sha256": {
       "ClockDxe": "53b7c974e1921a4d594a1a6f0e2897fb28ac175e7438351d0972116d96a92f9f",
-      "SPMIDxe": "8b5af02356f51cf316be685d3ba55efa7a742e1a5854f307469b18c03e97fd81",
+      "SPMIDxe": "c79d6b27b310766a4729890a38993f386420a431b65ce48e47cf9a1592c47393",
       "UFSDxe": "dd3756b93517bb7bafa94b7d55890cba3b864f01e148036f07afec2553259f1e",
       "PmicDxe": "35cb4c7fc089e0fd6687d6cbeb7308a363d8a01efc5290c2c1793bca6a898cd2",
       "QcomWDogDxe": "fdc1df65e4a809fb0f6e6dfda98c583ef1d0d4448a009064b7e125917db62d9f",
@@ -156,6 +156,10 @@
         ]
       ],
       "SPMIDxe": [
+        [
+          "0x01554",
+          "00008052c0035fd6"
+        ],
         [
           "0x02EAC",
           "00008052c0035fd6"
