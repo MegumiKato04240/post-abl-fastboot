@@ -24,7 +24,7 @@ python3 scripts/verify_rebuilt_images.py --device-spec "$spec"
 
 设备 JSON 的 `build_policy` 要求独占、干净构建，限 `nosb_debug`。显式目标无需额外开关，不能同时指定其他设备或 `ota_module`。即使设置 `GENERATE_UPDATE_JSON=1` 也禁止生成更新清单。
 
-[hardware.py](../../scripts/devices/xiaomi-yupei/hardware.py) 对同步到 WSL 的设备目录执行预检查。[verify.py](../../scripts/devices/xiaomi-yupei/verify.py) 检查原厂版本、BootShim、镜像布局、中间 DTB、电源标记及固件卷中的驱动 GUID，再逐项核对驱动与资源。主机测试从设备目录发现，测试命令可在仓库根目录运行。
+[hardware.py](../../scripts/devices/xiaomi-yupei/hardware.py) 对同步到 WSL 的设备目录执行预检查。[verify.py](../../scripts/devices/xiaomi-yupei/verify.py) 检查原厂版本、BootShim、镜像布局、中间 DTB、电源标记及固件卷中的驱动 GUID，再逐项核对驱动与资源。
 
 ## 电压显示与电池门禁
 
@@ -58,14 +58,7 @@ python3 scripts/verify_rebuilt_images.py --device-spec "$spec"
 
 共 25 处、462 个变化字节。补丁内可能包含原值相同的字节，变化数按逐字节比对统计。`PmicDxe` 保留原厂 VBATT 读取逻辑，五个调用点转到 `0x35D00` 的 212 字节 [VADC 适配器](../../scripts/devices/xiaomi-yupei/asm/vadc_request.S)。该适配器仅允许指定 ADC 请求与转换完成确认，普通写入路径仍受限制。`UFSDxe` 的两个回调使用 [UFS 地址检查](../../scripts/devices/xiaomi-yupei/asm/ufs_handoff.S)。`EXFG` 的[读取检查](../../scripts/devices/xiaomi-yupei/asm/exfg_read.S)要求返回两字节数据。
 
-配置中的 25 处补丁由 `scripts/devices/xiaomi-yupei/hardware.py` 在构建前核对提取缓存摘要，并在镜像校验阶段对照 PE、DEPEX、RawFiles 与配方摘要。`test_yupei_hardware.py` 还会用 `clang`、`llvm-readelf`、`llvm-objcopy` 重新编码三处汇编片段并逐项核对 25 个固定偏移。需要 `clang`、`llvm-*` 与宿主 C 编译器的主机测试可按下列命令运行；部分测试需要本地提取缓存或已构建镜像。
-
-```bash
-python3 -m unittest discover -s scripts/devices/xiaomi-yupei/tests -p 'test_yupei_*.py'
-python3 scripts/devices/xiaomi-yupei/tests/check_yupei_edk2.py
-```
-
-可选安装 Unicorn 后运行 `python3 scripts/devices/xiaomi-yupei/tests/emulate_yupei_vadc.py extracted/sm8735/xiaomi-yupei/Binaries/QcomPkg/Drivers/PmicDxe/PmicDxe.efi`，在两个加载地址模拟转换、确认、参数拒绝和错误返回。
+配置中的 25 处补丁由 `scripts/devices/xiaomi-yupei/hardware.py` 在构建前核对提取缓存摘要，并在镜像校验阶段对照 PE、DEPEX、RawFiles 与配方摘要。
 
 ### 原厂输入与资源
 
