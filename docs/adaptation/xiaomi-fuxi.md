@@ -43,7 +43,8 @@
 - 给 `ClockDxe`、`UFSDxe`、`QcomWDogDxe` 应用上述补丁后，得到的 `.efi` SHA-256 与 K70（`xiaomi-vermeer`）档案中的补丁后哈希完全相同；`PmicDxe` 与 `QcomChargerDxeLA` 因基线其他段不同或保留 Battery ID 补丁而与 K70 不同。
 - `APRIORI.inc` 按 K70 顺序将 `PmicDxe` 放在 `DiskIoDxe` / `UFSDxe` 之前（`I2CDxe` → `SPMIDxe` → `ResetRuntimeDxe` → `PmicDxe` → 存储驱动），并省略 `GlinkDxe`、`QRKSDxe` 与充电应用 `QcomChargerApp`。
 - `ACPI/DSDT.aml` 使用 36 字节开源头部桩，`DeviceTreeBlob/Linux/linux-fuxi.dtb` 使用 72 字节空 FDT 占位桩；`extra_submodules` 声明 `Platforms/SurfaceDuoACPI` 供脚本初始化上游 ACPI 子模块。
-- 锁状态直接沿用上游原生的 `DeviceInfoInit` 只读逻辑（原厂 `devinfo` 返回锁定时参考 StockABL handoff 修正内存 `is_unlocked`，不写回 `devinfo`）。早期屏幕日志 `PcdPablEarlyVerboseScreenLog` 在稳定性确认前保持开启，避免黑盒盲测。
+- 锁状态直接沿用上游原生的 `DeviceInfoInit` 只读逻辑（原厂 `devinfo` 返回锁定时参考 StockABL handoff 修正内存 `is_unlocked`，不写回 `devinfo`）。
+- 默认关闭早期屏幕日志（`PcdPablEarlyVerboseScreenLog = FALSE`），避免在开机 Logo 上叠加 PrePi 调试文字和顶部色条。调试时可临时改为 `TRUE` 并重新编译。
 
 > **注意：由于 Battery Temperature 被替换为固定 25°C，Post-ABL / Fastboot 阶段软件层无法感知真实电池温度，严禁在高温或无人看管状态下长时间插线充电停留在 Fastboot 界面。** **fuxi 的 `boot_hw_wdog_guard` 为关闭状态，早期死循环不会由软件看门狗自动复位，遇到卡死只能单独长按电源键硬复位，严禁使用电源键 + 音量下组合键触发不断电热复位。**
 

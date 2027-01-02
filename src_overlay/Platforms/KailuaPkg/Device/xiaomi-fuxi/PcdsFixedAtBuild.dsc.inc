@@ -18,8 +18,8 @@
   # SM8550 QcomWDogDxe uses SCM/SMC IDs (not Gunyah 0x86000005..08): verified by disassembly
   gAndromedaPkgTokenSpaceGuid.PcdBootHwWdogGuard|FALSE
 
-  # Bring-up default: keep early screen log enabled until boot stability is proven
-  gAndromedaPkgTokenSpaceGuid.PcdPablEarlyVerboseScreenLog|TRUE
+  # Keep the boot logo clear of PrePi diagnostics.
+  gAndromedaPkgTokenSpaceGuid.PcdPablEarlyVerboseScreenLog|FALSE
 
   # SMBIOS Info (Xiaomi 13 / fuxi)
   gAndromedaPkgTokenSpaceGuid.PcdSmbiosSystemBrand|"Xiaomi"
