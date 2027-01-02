@@ -617,7 +617,6 @@ def verify_universal_core(
         b"Battery Voltage - %u mV (Critical: %u mV, %a)\x00",
         b"LOW, use EDL or leave Stock Fastboot/PABL-FB mode immediately\x00",
         b"Battery Voltage - unavailable\x00",
-        b"Warning: unable to read charger flash status (%r), bypassing check\n",
         b"Trailing Boot - present (%a), OEM Key: match (%a)\x00",
         b"Trailing Boot - present (%a), OEM Key: mismatch (%a)\x00",
         b"Trailing Boot - present (%a), OEM Key: no-avb (%a)\x00",
@@ -965,6 +964,8 @@ def verify_universal_core(
         assert safe_ok, (
             f"{img_path.name}: LinuxLoader does not encode PcdPablTopSafeAreaPx={expected_top_safe_area}"
         )
+    if vcfg.get("check_default_charger", True):
+        core_ll_strings.append(b"Warning: unable to read charger flash status (%r), bypassing check\n")
     if banner_model:
         core_ll_strings.append(banner_model.encode("ascii") + b"\x00")
     if abl_product:
