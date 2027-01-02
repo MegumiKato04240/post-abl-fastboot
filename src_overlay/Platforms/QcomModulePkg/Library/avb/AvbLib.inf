@@ -100,6 +100,7 @@
 
 [Protocols]
 	gEfiBlockIoProtocolGuid
+	gEfiLoadedImageProtocolGuid
 	gQcomQseecomProtocolGuid
 	gEfiSPSSProtocolGuid
 	gEfiPartitionRecordGuid

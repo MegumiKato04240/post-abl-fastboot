@@ -13,7 +13,7 @@ def main() -> None:
     parser.add_argument("--edk2-root", required=True, type=Path, help="mu_aloha_platforms tree")
     parser.add_argument("--cc", default="cc")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[4]
     source = root / "src_overlay/Silicon/QC/Sm8550/QcomPkg/PlatformPei/PlatformPeiLib.c"
     text = source.read_text(encoding="utf-8")
     start = text.index("STATIC\nEFI_STATUS\nBuildMemHobForFv (")

@@ -31,10 +31,10 @@
 
 本方案相对旧分支的核心差异：
 
-- 当前省略 `ProjectInfoDxe`。早期日志中 ADC 报错后的 `Device Error` 加载地址对应 `QcomChargerDxeLA`，尚无法据此认定哪个模块触发重启。作为待验证的回退方案，对 `QcomChargerDxeLA` 的 `0x07F04` 返回 `PlatformM3`（2），并保留 Battery ID 50000Ω（`0x0D980`）与温度固定 25°C（`0x0DDBC`、`0x0DDC4`），共 4 处。
+- 当前省略 `ProjectInfoDxe`。早期日志中 ADC 报错后的 `Device Error` 加载地址对应 `QcomChargerDxeLA`。为兼容该路径，对 `QcomChargerDxeLA` 的 `0x07F04` 返回 `PlatformM3`（2），并保留 Battery ID 50000Ω（`0x0D980`）与温度固定 25°C（`0x0DDBC`、`0x0DDC4`），共 4 处。
 - 共 7 个驱动、14 处补丁点（旧测试分支曾达 8 个驱动、40 处补丁点，`UFSDxe` 单驱动 20 处）：
   - `ClockDxe`：仅将 `0x0C52C` 的关闭 DCD 依赖时钟调用（`bl 0x5d80`）替换为 `nop`（`1f2003d5`），保留 `ClockDCDEnableDependencies` 使能循环。替换旧版 `0x0C484` 跳过整个使能与关闭循环的做法。
-  - `SPMIDxe` 恢复 fuxi 旧版的 `0x01554` 补丁，并保留 `0x02EAC`。两个位置均返回 0。诊断版 `412a324` 在充电初始化经 `PmicDxe` 调用 `SPMI.dll` 时，`+0x38A0` 读取 `0x0C79C008` 触发同步外部中止（`ESR=0x96000010`）。两处补丁均应用后，驱动字节与四次成功启动的旧版一致。新候选的实机结果待验证。
+  - `SPMIDxe` 恢复 fuxi 旧版的 `0x01554` 补丁，并保留 `0x02EAC`。两个位置均返回 0。诊断版 `412a324` 在充电初始化经 `PmicDxe` 调用 `SPMI.dll` 时，`+0x38A0` 读取 `0x0C79C008` 触发同步外部中止（`ESR=0x96000010`）。两处补丁均应用后，驱动字节与四次成功启动的旧版一致。
   - `UFSDxe`：仅 `0x09574`（`210080d225050094`，以标志 1 调用 `0xaa0c`）与 `0x09E30`（`00008052c0035fd6`，跳过关闭例程 `0x176ac` 的唯一调用包装入口），去掉旧版 `0xFCF0` 跳板、`0x176AC` 入口覆写及全部 UIC 注入探针。反汇编确认 `0x176ac` 仅由 `0x9e38` 调用。
   - `UsbConfigDxe`：保留指令对齐的 `0x03F70`、`0x0538C` 条件分支跳转，跳过二次 IOMMU 绑定和退出时的 USB0 关闭分支。
   - `PmicDxe`：`0x14744`、`0x1CAF4`；`QcomWDogDxe`：`0x02378`。
@@ -59,13 +59,14 @@ bash scripts/build.sh --target sm8550/xiaomi-fuxi --clean
 python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
 ~~~
 
-脚本 `scripts/verify_rebuilt_images.py` 在通用校验之外额外锁定本机型的最小补丁表、排除 `ProjectInfoDxe`、`UFSDxe` 补丁后哈希以及上游原生锁状态日志，并禁止重新引入旧 `devinfo+abl` 补丁标记。
+脚本 `scripts/verify_rebuilt_images.py` 的机型专属断言由 `scripts/devices/xiaomi-fuxi/verify.py` 执行，额外锁定最小补丁表、排除 `ProjectInfoDxe`、`UFSDxe` 补丁后哈希以及上游原生锁状态日志，并禁止重新引入旧 `devinfo+abl` 补丁标记。
 
 ## HOB 缓存失效修复
 
 实机阶段探针确认：`MemoryPeim` 创建 DXE Heap 的 Memory Allocation HOB 时表头正确（`0x0000000000300002`），全部内存映射 HOB 完成后仍正确，`ArmConfigureMmu` 调用前仍正确；但在 `ArmConfigureMmu` 返回后立即变为 `0x0000000000001000`，同时 HOB 列表末尾因页表分配从 `0xBAB00C98` 增至 `0xBAB01298`。页表分配路径已对新建页表执行缓存失效，但未失效预先写入的 HOB 列表，导致开启数据缓存后读到旧缓存行。
 
 修复位于 `src_overlay/MU_BASECORE/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c`：在 `ArmConfigureMmu` 开启数据缓存和 MMU 前，对 `EfiMemoryBottom..EfiFreeMemoryBottom` 的 HOB 区域调用 `InvalidateDataCacheRange`。带阶段探针的验证镜像连续 11 次临时启动均进入 PABL v3.1.0，未再出现 HOB 表头损坏。
+
 ## 当前验证状态
 
 截至 2027 年 1 月 2 日：
@@ -73,7 +74,7 @@ python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
 - 统一提取脚本已通过 64 个原厂 DXE（当时为 7 个驱动、13 处补丁）、54 个 RawFiles 与目标 Android DTB 的基线及哈希校验，并导出确定性最小种子包。
 - 初版纯 K70 补丁组合（12 点、加载 `ProjectInfoDxe`）在最新主线上干净构建通过：第 1 次临时启动成功（约 18 秒枚举 PABL USB，原生锁状态逻辑给出 `devinfo-part` / `unlocked=yes`，无需 `devinfo+abl` 补丁），但出现 ADC 错误，电压读数为零。第二次没能枚举 Fastboot，照片最后一行无法确定具体卡点。
 - 旧版 v2.1.0 HOB 诊断镜像首次及追加三次均成功。主线 `58dce8a` 两次未枚举 PABL Fastboot，设备回到 Android，用户观察到黄色日志。旧试机未留存异常寄存器。随后用 `412a324` 拍到充电初始化期间的 SPMI 访问异常。
-- HOB 回归测试可运行 `python3 scripts/fuxi/test_hob_walk.py --edk2-root "$WORK_DIR/mu_aloha_platforms"`。若 PlatformPeim 返回错误，PrePi 停止并显示 FAILED，此时需单独长按电源键恢复。
+- HOB 回归测试可运行 `python3 scripts/devices/xiaomi-fuxi/tests/test_hob_walk.py --edk2-root "$WORK_DIR/mu_aloha_platforms"`。若 PlatformPeim 返回错误，PrePi 停止并显示 FAILED，此时需单独长按电源键恢复。
 - 在基于上游 `main`（`ef19302`，非浅克隆）的干净分支与独立 WSL ext4 构建工作区上完成 `--clean` 干净构建，`verify_rebuilt_images.py` 输出 `ALL VERIFICATION CHECKS PASSED.`。
 - 2027-01-02：定位并修复 `ArmConfigureMmu` 启用缓存后暴露 HOB 列表陈旧缓存行的问题；带探针镜像连续 11 次临时启动进入 PABL v3.1.0。
 - 2027-01-02：将 `pabl_fb_b` 写入设备并通过 PABL `oem boot-android` 启动 B 槽 Android 成功：`ro.boot.verifiedbootstate=green`、`ro.boot.vbmeta.device_state=locked`、`sys.boot_completed=1`，内核命令行包含 PABL 注入的参数，显示与触摸正常。

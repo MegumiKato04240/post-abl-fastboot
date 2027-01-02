@@ -91,6 +91,7 @@ found at
 #include <Library/DevicePathLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/MenuKeysDetection.h>
+#include <Library/PablBoardPowerLib.h>
 #include <Library/PablHwWdog.h>
 #include <Library/PablI18n.h>
 #include <Library/PartitionTableUpdate.h>
@@ -2227,6 +2228,57 @@ FastbootGptInfoCallback (IN CONST CHAR8 *Info)
   }
 }
 
+STATIC VOID
+SyncUfsBootLunAfterGptUpdate (INT32 FlashedLun)
+{
+  CHAR8 BootDeviceType[BOOT_DEV_NAME_SIZE_MAX];
+  BOOLEAN BootPtnUpdated = FALSE;
+  Slot CurSlot = {{0}};
+  UINT32 DesiredBootLun = 0;
+  UINT32 UfsBootLun = 0;
+  UINT32 OldBootLun = 0;
+  CHAR8 Msg[MAX_RSP_SIZE];
+
+  GetRootDeviceType (BootDeviceType, BOOT_DEV_NAME_SIZE_MAX);
+  if (AsciiStrnCmp (BootDeviceType, "UFS", AsciiStrLen ("UFS")) != 0) {
+    return;
+  }
+
+  IsBootPtnUpdated (FlashedLun, &BootPtnUpdated);
+  if (!BootPtnUpdated || !PartitionHasMultiSlot (L"boot")) {
+    return;
+  }
+
+  CurSlot = GetCurrentSlotSuffix ();
+  if (StrCmp (CurSlot.Suffix, L"_a") == 0) {
+    DesiredBootLun = 0x1;
+  } else if (StrCmp (CurSlot.Suffix, L"_b") == 0) {
+    DesiredBootLun = 0x2;
+  } else {
+    return;
+  }
+
+  if (EFI_ERROR (UfsGetSetBootLun (&UfsBootLun, TRUE))) {
+    return;
+  }
+
+  if (UfsBootLun != DesiredBootLun) {
+    OldBootLun = UfsBootLun;
+    UfsBootLun = DesiredBootLun;
+    if (!EFI_ERROR (UfsGetSetBootLun (&UfsBootLun, FALSE))) {
+      AsciiSPrint (Msg, sizeof (Msg),
+                   "PABL-FB: synced UFS Boot LUN %u -> %u (active slot %s)",
+                   OldBootLun, DesiredBootLun, CurSlot.Suffix);
+      FastbootGptInfoCallback (Msg);
+    }
+  } else {
+    AsciiSPrint (Msg, sizeof (Msg),
+                 "PABL-FB: UFS Boot LUN %u matches active slot %s",
+                 UfsBootLun, CurSlot.Suffix);
+    FastbootGptInfoCallback (Msg);
+  }
+}
+
 STATIC BOOLEAN
 IsDualSlotAbTarget (IN CONST CHAR16 *PartitionName,
                     OUT CHAR16 *SlotAName,
@@ -2410,16 +2462,65 @@ FlashPartitionTarget (IN CHAR16 *PartitionName,
   return EFI_SUCCESS;
 }
 
+/* PABL-FB relies on a specific stock ABL (NoAvbLoadReqImage). Plain flash/erase
+ * of abl* is skipped so stock flashing scripts can run unmodified; raw_abl*
+ * bypasses the protection and maps to the real abl target.
+ */
+STATIC BOOLEAN
+IsAblProtectedTargetAscii (IN CONST CHAR8 *Name)
+{
+  if (Name == NULL) {
+    return FALSE;
+  }
+
+  return (BOOLEAN)((AsciiStriCmp (Name, "abl") == 0) ||
+                   (AsciiStriCmp (Name, "abl_a") == 0) ||
+                   (AsciiStriCmp (Name, "abl_b") == 0) ||
+                   (AsciiStriCmp (Name, "abl_ab") == 0));
+}
+
+STATIC BOOLEAN
+ParseRawAblTargetAscii (
+  IN  CONST CHAR8 *Name,
+  OUT CHAR8       *Out,
+  IN  UINTN       OutSize
+  )
+{
+  CONST CHAR8 *RealName;
+
+  if ((Name == NULL) || (Out == NULL) || (OutSize == 0)) {
+    return FALSE;
+  }
+
+  if (AsciiStriCmp (Name, "raw_abl") == 0) {
+    RealName = "abl";
+  } else if (AsciiStriCmp (Name, "raw_abl_a") == 0) {
+    RealName = "abl_a";
+  } else if (AsciiStriCmp (Name, "raw_abl_b") == 0) {
+    RealName = "abl_b";
+  } else if (AsciiStriCmp (Name, "raw_abl_ab") == 0) {
+    RealName = "abl_ab";
+  } else {
+    return FALSE;
+  }
+
+  if (AsciiStrLen (RealName) + 1 > OutSize) {
+    return FALSE;
+  }
+  AsciiStrCpyS (Out, OutSize, RealName);
+  return TRUE;
+}
+
 /* Handle Flash Command */
 STATIC VOID
 CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
 {
   EFI_STATUS Status = EFI_SUCCESS;
   CHAR16 PartitionName[MAX_GPT_NAME_SIZE];
+  CHAR8 AblBypassName[MAX_GPT_NAME_SIZE];
   CHAR16 SlotNames[2][MAX_GPT_NAME_SIZE];
   CHAR16 *Token = NULL;
   LunSet = FALSE;
-  UINT32 UfsBootLun = 0;
   CHAR8 BootDeviceType[BOOT_DEV_NAME_SIZE_MAX];
   /* For partition info */
   EFI_BLOCK_IO_PROTOCOL *BlockIo = NULL;
@@ -2443,6 +2544,28 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
     return;
   }
   AsciiStrToUnicodeStrS (arg, PartitionName, MAX_GPT_NAME_SIZE);
+
+  if (IsAblProtectedTargetAscii (arg)) {
+    DEBUG ((EFI_D_WARN,
+            "PABL-FB: abl flash skipped (protected), target=%a\n", arg));
+    FastbootInfo ("INFO: abl flash skipped (protected), returning OKAY");
+    WaitForTransferComplete ();
+    FastbootOkay ("");
+    goto out;
+  }
+
+  if (ParseRawAblTargetAscii (arg, AblBypassName, sizeof (AblBypassName))) {
+    AsciiSPrint (FlashResultStr, sizeof (FlashResultStr),
+                 "INFO: raw_abl bypassing protection, writing real %a",
+                 AblBypassName);
+    DEBUG ((EFI_D_WARN,
+            "PABL-FB: raw_abl bypassing protection, writing real %a\n",
+            AblBypassName));
+    FastbootInfo (FlashResultStr);
+    WaitForTransferComplete ();
+    arg = AblBypassName;
+    AsciiStrToUnicodeStrS (arg, PartitionName, MAX_GPT_NAME_SIZE);
+  }
 
   DeclinedRestoreExempt = IsLicenseTermsDeclined () &&
                           IsDeclinedRestoreFlashTargetAscii (arg);
@@ -2743,14 +2866,8 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   if ((!StrnCmp (PartitionName, L"partition", StrLen (L"partition"))) ||
        ((!StrnCmp (PartitionName, L"mibib", StrLen (L"mibib"))) &&
        (!AsciiStrnCmp (BootDeviceType, "NAND", AsciiStrLen ("NAND"))))) {
-    if (!AsciiStrnCmp (BootDeviceType, "UFS", AsciiStrLen ("UFS"))) {
-      UfsGetSetBootLun (&UfsBootLun, TRUE); /* True = Get */
-      if (UfsBootLun != 0x1) {
-        UfsBootLun = 0x1;
-        UfsGetSetBootLun (&UfsBootLun, FALSE); /* False = Set */
-      }
-    } else if (!AsciiStrnCmp (BootDeviceType, "EMMC", AsciiStrLen ("EMMC")) ||
-               !AsciiStrnCmp (BootDeviceType, "NVME", AsciiStrLen ("NVME"))) {
+    if (!AsciiStrnCmp (BootDeviceType, "EMMC", AsciiStrLen ("EMMC")) ||
+        !AsciiStrnCmp (BootDeviceType, "NVME", AsciiStrLen ("NVME"))) {
       Lun = NO_LUN;
       LunSet = FALSE;
     }
@@ -2794,8 +2911,10 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
       if (Status == EFI_SUCCESS) {
         Status = ReenumeratePartTable ();
         if (Status == EFI_SUCCESS) {
+          SyncUfsBootLunAfterGptUpdate (Lun);
           InvalidateSuperPartitionCache ();
           RefreshFastbootSuperInfo ();
+          RefreshTrailingBootVars ();
           FastbootOkay ("");
           goto out;
         }
@@ -2903,6 +3022,7 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   CHAR16 SlotSuffix[MAX_SLOT_SUFFIX_SZ];
   BOOLEAN MultiSlotBoot = PartitionHasMultiSlot (L"boot");
   CHAR16 PartitionName[MAX_GPT_NAME_SIZE];
+  CHAR8 AblBypassName[MAX_GPT_NAME_SIZE];
   CHAR8 EraseResultStr[MAX_RSP_SIZE] = "";
   VirtualAbMergeStatus SnapshotMergeStatus;
 
@@ -2914,6 +3034,27 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   }
   AsciiStrToUnicodeStrS (arg, PartitionName, MAX_GPT_NAME_SIZE);
 
+  if (IsAblProtectedTargetAscii (arg)) {
+    DEBUG ((EFI_D_WARN,
+            "PABL-FB: abl erase skipped (protected), target=%a\n", arg));
+    FastbootInfo ("INFO: abl erase skipped (protected), returning OKAY");
+    WaitForTransferComplete ();
+    FastbootOkay ("");
+    return;
+  }
+
+  if (ParseRawAblTargetAscii (arg, AblBypassName, sizeof (AblBypassName))) {
+    AsciiSPrint (EraseResultStr, sizeof (EraseResultStr),
+                 "INFO: raw_abl bypassing protection, erasing real %a",
+                 AblBypassName);
+    DEBUG ((EFI_D_WARN,
+            "PABL-FB: raw_abl bypassing protection, erasing real %a\n",
+            AblBypassName));
+    FastbootInfo (EraseResultStr);
+    WaitForTransferComplete ();
+    arg = AblBypassName;
+    AsciiStrToUnicodeStrS (arg, PartitionName, MAX_GPT_NAME_SIZE);
+  }
 
   if (!IsUnlockCritical () && IsCriticalPartition (PartitionName)) {
     FastbootFail ("Erase is not allowed for Critical Partitions\n");
@@ -4150,7 +4291,7 @@ STATIC VOID UpdateGetVarVariable (VOID)
   BOOLEAN BatterySocOk = FALSE;
   UINT32 BatteryVoltage = 0;
 
-  BatterySocOk = TargetBatterySocOk (&BatteryVoltage);
+  BatterySocOk = PablBoardQueryPower (&BatteryVoltage);
   AsciiSPrint (StrBatteryVoltage, sizeof (StrBatteryVoltage), "%d",
                BatteryVoltage);
   AsciiSPrint (StrBatterySocOk, sizeof (StrBatterySocOk), "%a",
@@ -7015,6 +7156,7 @@ AcceptCmd (IN UINT64 Size, IN CHAR8 *Data)
   FASTBOOT_CMD *cmd;
   UINT32 BatteryVoltage = 0;
   STATIC BOOLEAN IsFirstEraseFlash;
+  STATIC BOOLEAN PowerPolicyInitialized;
   CHAR8 FlashResultStr[MAX_RSP_SIZE] = "\0";
 
   if (!Data) {
@@ -7075,13 +7217,17 @@ AcceptCmd (IN UINT64 Size, IN CHAR8 *Data)
      * no need to check the battery voltage at every time, it's risky
      * to stop the update when the image is half-flashed.
      */
+    if (!PowerPolicyInitialized) {
+      IsFirstEraseFlash = PablBoardCheckFirstWrite ();
+      PowerPolicyInitialized = TRUE;
+    }
     if (IsFirstEraseFlash) {
       if (!AsciiStrnCmp (Data, "erase", AsciiStrLen ("erase")) ||
           !AsciiStrnCmp (Data, "flash", AsciiStrLen ("flash"))) {
         if (!TargetBatterySocOk (&BatteryVoltage)) {
           DEBUG ((EFI_D_VERBOSE, "fastboot: battery voltage: %d\n",
                   BatteryVoltage));
-          FastbootFail ("Warning: battery's capacity is very low\n");
+          FastbootFail (PablBoardPowerFailure ());
           return;
         }
         IsFirstEraseFlash = FALSE;
@@ -7752,12 +7898,13 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
   FastbootPublishVar ("pabl-fb-version", PABL_FB_VERSION_NAME);
   FastbootPublishVar ("pabl-fb-version-code", PABL_FB_VERSION_CODE_STR);
   FastbootPublishVar ("pabl-fb-device", PABL_FB_DEVICE_SPEC);
-  BatterySocOk = TargetBatterySocOk (&BatteryVoltage);
+  BatterySocOk = PablBoardQueryPower (&BatteryVoltage);
   AsciiSPrint (StrBatteryVoltage, sizeof (StrBatteryVoltage), "%d",
                BatteryVoltage);
   FastbootPublishVar ("battery-voltage", StrBatteryVoltage);
   AsciiSPrint (StrBatterySocOk, sizeof (StrBatterySocOk), "%a",
                BatterySocOk ? "yes" : "no");
+  PablBoardPublishPower (FastbootPublishVar);
   FastbootPublishVar ("battery-soc-ok", StrBatterySocOk);
   AsciiSPrint (ChargeScreenEnable, sizeof (ChargeScreenEnable), "%d",
                IsChargingScreenEnable ());

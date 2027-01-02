@@ -14,6 +14,7 @@ import io
 import json
 import lzma
 import re
+import runpy
 import struct
 import sys
 import tempfile
@@ -407,6 +408,27 @@ def verify_universal_core(
         h_ok = has_arm64_movz_imm16(fb_pe, h) or has_le_u32(fb_pe, h)
         assert w_ok and h_ok, f"{img_path.name}: SimpleFbDxe does not encode {w}x{h}"
 
+    overlay_dir, _ = resolve_device_dirs(cfg)
+    pcd_inc = overlay_dir / "PcdsFixedAtBuild.dsc.inc"
+    skip_spss_keymint_share = False
+    if pcd_inc.is_file():
+        pcd_text = pcd_inc.read_text(encoding="utf-8", errors="ignore")
+        skip_spss_keymint_share = bool(
+            re.search(
+                r"PcdOemXiaomiSkipSpssShare\s*\|\s*(TRUE|1)\b",
+                pcd_text,
+                re.IGNORECASE,
+            )
+        )
+        m_ar = re.search(
+            r"PcdMipiAutoRefreshRegOffset\s*\|\s*([0-9A-Fa-fxX]+)",
+            pcd_text,
+        )
+        if m_ar and int(m_ar.group(1), 0) != 0:
+            assert b"SimpleFbDxe: MDSS AutoRefresh" in fb_pe, (
+                f"{img_path.name}: SimpleFbDxe missing MDSS AutoRefresh boost logic"
+            )
+
     for tok in vcfg.get("smbios_tokens") or []:
         assert tok.encode("ascii") in smbios_pe, (
             f"{img_path.name}: SmBiosTableDxe missing token {tok!r}"
@@ -604,7 +626,6 @@ def verify_universal_core(
         b"Battery Voltage - %u mV (Critical: %u mV, %a)\x00",
         b"LOW, use EDL or leave Stock Fastboot/PABL-FB mode immediately\x00",
         b"Battery Voltage - unavailable\x00",
-        b"Warning: unable to read charger flash status (%r), bypassing check\n",
         b"Trailing Boot - present (%a), OEM Key: match (%a)\x00",
         b"Trailing Boot - present (%a), OEM Key: mismatch (%a)\x00",
         b"Trailing Boot - present (%a), OEM Key: no-avb (%a)\x00",
@@ -886,6 +907,15 @@ def verify_universal_core(
             "vbmeta_system_a".encode("utf-16le"),
             b"ShouldStripFirstStageAvb: %s exists but vbmeta_a absent (StockABL NO_AVB)",
         ])
+        if skip_spss_keymint_share:
+            core_ll_strings.append(
+                b"OemXiaomi: skipping unusable SPSS KeyMint share\n"
+            )
+        else:
+            core_ll_strings.append(
+                b"ShareKeyMintInfoWithSPU: ignoring stale SPSS protocol %p "
+                b"(not backed by loaded image)\n"
+            )
         if b"InjectMiProductMountEntries" in ll_pe:
             core_ll_strings.append(b"s1-only(oem-init)\x00")
     else:
@@ -951,6 +981,8 @@ def verify_universal_core(
         assert safe_ok, (
             f"{img_path.name}: LinuxLoader does not encode PcdPablTopSafeAreaPx={expected_top_safe_area}"
         )
+    if vcfg.get("check_default_charger", True):
+        core_ll_strings.append(b"Warning: unable to read charger flash status (%r), bypassing check\n")
     if banner_model:
         core_ll_strings.append(banner_model.encode("ascii") + b"\x00")
     if abl_product:
@@ -1212,57 +1244,7 @@ def verify_oem_capabilities(img_path: Path, cfg: dict, ll_pe: bytes) -> None:
         )
 
 
-def verify_fuxi_upstream_profile(
-    cfg: dict,
-    inner_by_guid: dict,
-    ll_pe: bytes,
-    pei_pe: bytes,
-) -> None:
-    """Lock xiaomi-fuxi to its minimal fuxi-verified Post-ABL profile."""
-    expected_patches = {
-        "ClockDxe": [["0x0C52C", "1f2003d5"]],
-        "SPMIDxe": [["0x01554", "00008052c0035fd6"], ["0x02EAC", "00008052c0035fd6"]],
-        "PmicDxe": [["0x14744", "00008052c0035fd6"], ["0x1CAF4", "00008052c0035fd6"]],
-        "UFSDxe": [["0x09574", "210080d225050094"], ["0x09E30", "00008052c0035fd6"]],
-        "UsbConfigDxe": [["0x03F70", "96000014"], ["0x0538C", "0e000014"]],
-        "QcomChargerDxeLA": [
-            ["0x07F04", "48008052080000b9e0031faac0035fd6"],
-            ["0x0D980", "600000b4096a9852090000b9e0031faac0035fd6"],
-            ["0x0DDBC", "e0031faa"],
-            ["0x0DDC4", "22038052"],
-        ],
-        "QcomWDogDxe": [["0x02378", "00008052c0035fd6"]],
-    }
-    assert cfg["verify"].get("dxe_binary_patches") == expected_patches, (
-        "xiaomi-fuxi must keep the reviewed 7-driver / 14-point minimal Post-ABL patch set"
-    )
-    project_guid = "0a8d6360-7ef3-11ea-b20f-b3a524584400"
-    omitted = {g.lower() for g in (cfg["verify"].get("omitted_dxe_guids") or [])}
-    required = {g.lower() for g in (cfg["verify"].get("required_dxe_guids") or {}).values()}
-    assert project_guid in omitted and project_guid not in required and project_guid not in inner_by_guid, (
-        "fuxi stock ProjectInfoDxe fails post-ABL ADC read (Device Error); it must stay omitted with QcomCharger 0x07F04 fallback"
-    )
-    ufs_guid = "0d35cd8e-97ea-4f9a-96af-0f0d89f76567"
-    ufs_file = inner_by_guid[ufs_guid]
-    ufs_pe = next(s["data"] for s in ufs_file["sections"] if s["type"] in (0x10, 0x12))
-    expected_ufs_sha = cfg["firmware_extract"]["patched_dxe_sha256"]["UFSDxe"].lower()
-    assert sha256_bytes(ufs_pe) == expected_ufs_sha, (
-        "Packaged UFSDxe does not match the locked minimal 2-point patched binary"
-    )
-    assert b"devinfo partition reports locked" in ll_pe, (
-        "LinuxLoader is missing upstream StockABL unlock handoff reconciliation"
-    )
-    assert b"devinfo+abl" not in ll_pe, (
-        "LinuxLoader must not reintroduce the legacy custom devinfo+abl patch"
-    )
-    assert b"PlatformPeim: HOB BAD" in pei_pe and b"PlatformPeim: HOB OK" in pei_pe, (
-        "PeiUniCore is missing the bounded FV2 HOB traversal markers"
-    )
-
-
-
-
-def inspect_target_image(img_path: Path, cfg: dict) -> dict:
+def inspect_target_image(img_path: Path, cfg: dict, extract_profile: dict) -> dict:
     boot = parse_bootimg(img_path)
     expected_hv = device_config.parse_int(cfg["bootimg"]["header_version"])
     assert boot["header_version"] == expected_hv, (
@@ -1346,6 +1328,11 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
     ram_pe = get_pe("RamPartitionDxe")
     smbios_pe = get_pe("SmBiosTableDxe")
     ll_pe = get_pe("LinuxLoader")
+    hook = device_config.hook_path(cfg, "verify_hook")
+    extra = {}
+    if hook:
+        verify = runpy.run_path(str(hook))["verify"]
+        extra = verify(cfg, boot, outer, inner, ll_pe, extract_profile)
     pei_pe = get_pei_pe()
     cpudxe_pe = get_pe_by_guid("b8d9777e-d72a-451f-9bdb-bafb52a68415")
     dxe_pe = get_pe("DxeCore")
@@ -1354,9 +1341,6 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
         img_path, cfg, pei_pe, fb_pe, ram_pe, smbios_pe, ll_pe, cpudxe_pe, dxe_pe
     )
     verify_oem_capabilities(img_path, cfg, ll_pe)
-    if cfg["soc"] == "sm8550" and cfg["device"] == "xiaomi-fuxi":
-        verify_fuxi_upstream_profile(cfg, inner_by_guid, ll_pe, pei_pe)
-
     vcfg = cfg["verify"]
     overlay_dir, dxe_ref_dir = resolve_device_dirs(cfg)
     dxe_catalog = extract_dxe.load_qcom_guid_catalog()
@@ -1481,6 +1465,7 @@ def inspect_target_image(img_path: Path, cfg: dict) -> dict:
     )
 
     return {
+        **extra,
         "file": str(img_path),
         "total_size": boot["total_size"],
         "sha256": boot["sha256"],
@@ -1922,6 +1907,70 @@ def verify_gpt4_templates() -> dict:
             assert stop_idx is not None and stop_idx > 0
             assert fb_main.entries[stop_idx - 1].name == "last_parti"
 
+        # 6. Zero-attribute factory GPT -> --mode restore --both --fastboot-both populates valid A/B attrs
+        out_dir_restore_fb = tmp_dir / "restore_fastboot_both"
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = gpt_tool.main(
+                [
+                    "patch",
+                    str(factory_path),
+                    "--mode",
+                    "restore",
+                    "--both",
+                    "--fastboot-both",
+                    "--out-dir",
+                    str(out_dir_restore_fb),
+                ]
+            )
+        assert rc == 0
+        for fname, exp_slot in (
+            ("Stock_Fastboot_GPT_both4_A.bin", "a"),
+            ("Stock_Fastboot_GPT_both4_B.bin", "b"),
+        ):
+            rfb_path = out_dir_restore_fb / fname
+            assert rfb_path.is_file(), f"Missing {fname}"
+            rfb_raw = rfb_path.read_bytes()
+            assert len(rfb_raw) == 45056, f"{fname} size {len(rfb_raw)} != 45056"
+            pair = gpt_tool.parse_gpt_both_bytes(rfb_raw)
+            assert pair is not None
+            v_rfb = gpt_tool.verify_gpt_both(
+                pair[0], pair[1], expect_layout="stock", expect_slot=exp_slot
+            )
+            assert v_rfb["ok"], f"{fname} verify failed: {v_rfb['errors']}"
+            assert v_rfb["active_slot_source"] == "attributes", f"{fname} kept zeroed attrs: {v_rfb}"
+
+        # 7. Zero-attribute factory gpt_both direct input -> default --slot keep populates A/B attrs
+        factory_both_path = tmp_dir / "Stock_GPT_both4_original.bin"
+        factory_both_bytes = gpt_tool.build_fastboot_both_bytes(factory)
+        factory_both_path.write_bytes(factory_both_bytes)
+        fb_pair_in = gpt_tool.parse_gpt_both_bytes(factory_both_bytes)
+        assert fb_pair_in is not None
+        v_in = gpt_tool.verify_gpt_both(fb_pair_in[0], fb_pair_in[1], expect_layout="stock")
+        assert any("black-screen" in w for w in v_in["warnings"]), f"Missing zero-attr warning: {v_in['warnings']}"
+        out_dir_both_in = tmp_dir / "restore_from_both_in"
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = gpt_tool.main(
+                [
+                    "patch",
+                    str(factory_both_path),
+                    "--mode",
+                    "restore",
+                    "--fastboot-both",
+                    "--out-dir",
+                    str(out_dir_both_in),
+                ]
+            )
+        assert rc == 0
+        kept_fb_path = out_dir_both_in / "Stock_GPT_both4_original.stock_fastboot_both.bin"
+        assert kept_fb_path.is_file(), f"Missing {kept_fb_path}"
+        kept_pair = gpt_tool.parse_gpt_both_bytes(kept_fb_path.read_bytes())
+        assert kept_pair is not None
+        v_kept = gpt_tool.verify_gpt_both(
+            kept_pair[0], kept_pair[1], expect_layout="stock", expect_slot="a"
+        )
+        assert v_kept["ok"], f"kept restore verify failed: {v_kept['errors']}"
+        assert v_kept["active_slot_source"] == "attributes", f"kept restore kept zeroed attrs: {v_kept}"
+
         results["gpt_tool_rename_self_test"] = "passed"
     return results
 
@@ -2103,6 +2152,9 @@ def verify_declarative_extract_profile(cfg: dict, product_out: Path) -> dict:
 def verify_single_device(cfg: dict, out_root: Path, variant: str) -> dict:
     soc = cfg["soc"]
     device = cfg["device"]
+    variants = cfg.get("build_policy", {}).get("variants")
+    if variants and variant not in variants:
+        raise ValueError(f"{device}: allowed variants: {variants}")
     product_out = out_root / "target" / "product" / soc / device / variant
     img_name = cfg["bootimg"]["output_image_name"]
     fd_name = cfg["bootimg"]["intermediate_fd_name"]
@@ -2110,7 +2162,8 @@ def verify_single_device(cfg: dict, out_root: Path, variant: str) -> dict:
     img_path = product_out / "images" / img_name
     assert img_path.is_file(), f"Missing built boot image: {img_path}"
 
-    img_res = inspect_target_image(img_path, cfg)
+    extract_profile_res = verify_declarative_extract_profile(cfg, product_out)
+    img_res = inspect_target_image(img_path, cfg, extract_profile_res)
 
     fd_path = product_out / "intermediates" / fd_name
     assert fd_path.is_file(), f"Missing intermediate FD: {fd_path}"
@@ -2118,7 +2171,6 @@ def verify_single_device(cfg: dict, out_root: Path, variant: str) -> dict:
     fd_sha = sha256_bytes(fd_bytes)
     assert fd_sha == img_res["fd_sha256"], f"{fd_name} does not match {img_name} FD payload"
     noavb_vbh_res = verify_noavb_vbh(img_path, cfg, fd_bytes)
-    extract_profile_res = verify_declarative_extract_profile(cfg, product_out)
 
     vcfg = cfg["verify"]
     report = {
