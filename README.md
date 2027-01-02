@@ -27,6 +27,7 @@
 | `sm8750/xiaomi-piano` | Xiaomi Pad 8 Pro（piano / 25091RP04C） | SM8750 | ✅ |
 | `sm8750/xiaomi-bixi` | Xiaomi MIX Flip 2（bixi / O8，2505APX7BC / 2505APX7BG） | SM8750 | ✅ |
 | `sm8735/xiaomi-onyx` | Redmi Turbo 4 Pro（onyx / 25053RT47C） | SM8735 | ✅ |
+| [sm8735/xiaomi-yupei](docs/adaptation/yupei.md) | Xiaomi Pad 8 | SM8735P | 实验性本地构建；重构版已验证启动（`#330`），同步上游后的 `#339` / `#341` 仅离线验收 |
 | `sm8475/xiaomi-mayfly` | Xiaomi 12S（mayfly / L3S，非 NO_AVB / AVB2 透传参考实现） | SM8475 | ✅ |
 | `sm8550/xiaomi-vermeer` | Redmi K70（vermeer / 23113RKC6C） | SM8550 | ✅ |
 | `sm8550/xiaomi-nuwa` | Xiaomi 13 Pro（nuwa / M2，2210132C / 2210132G） | SM8550 | ✅ |
