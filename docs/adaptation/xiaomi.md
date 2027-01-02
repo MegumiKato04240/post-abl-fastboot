@@ -10,6 +10,7 @@
 - Redmi K90 Ultra（`sm8750/xiaomi-warsaw`）
 - Redmi K90（`sm8750/xiaomi-annibale`）
 - Redmi Turbo 4 Pro（`sm8735/xiaomi-onyx`）
+- [Xiaomi Pad 8（yupei）设备档案](yupei.md)
 - Xiaomi Pad 8 Pro（`sm8750/xiaomi-piano`）
 - Xiaomi MIX Flip 2（`sm8750/xiaomi-bixi`）
 - Xiaomi 12S（`sm8475/xiaomi-mayfly`）
