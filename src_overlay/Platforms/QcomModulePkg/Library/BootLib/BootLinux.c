@@ -2139,6 +2139,11 @@ DisableStockQcomRamoopsNode (IN VOID *Fdt)
 {
   INT32 Ret;
   INT32 NodeOff;
+  INT32 ResvOff;
+  INT32 SubOff;
+  INT32 RamoopsOffs[8];
+  UINTN RamoopsCount = 0;
+  UINTN Idx;
 
   if (Fdt == NULL) {
     return;
@@ -2146,7 +2151,7 @@ DisableStockQcomRamoopsNode (IN VOID *Fdt)
 
   Ret = fdt_open_into (Fdt, Fdt, DT_SIZE_2MB);
   if (Ret != 0) {
-    DEBUG ((EFI_D_ERROR, "BootLinux: fdt_open_into for /soc/qcom_ramoops failed: %d\n", Ret));
+    DEBUG ((EFI_D_ERROR, "BootLinux: fdt_open_into for ramoops disable failed: %d\n", Ret));
     return;
   }
 
@@ -2157,6 +2162,38 @@ DisableStockQcomRamoopsNode (IN VOID *Fdt)
       DEBUG ((EFI_D_ERROR, "BootLinux: failed disabling /soc/qcom_ramoops: %d\n", Ret));
     } else {
       DEBUG ((EFI_D_WARN, "BootLinux: disabled /soc/qcom_ramoops for early-klog mode\n"));
+    }
+  }
+
+  ResvOff = fdt_path_offset (Fdt, "/reserved-memory");
+  if (ResvOff >= 0) {
+    for (SubOff = fdt_first_subnode (Fdt, ResvOff);
+         SubOff >= 0 && RamoopsCount < ARRAY_SIZE (RamoopsOffs);
+         SubOff = fdt_next_subnode (Fdt, SubOff)) {
+      CONST CHAR8 *Comp;
+      INT32 CompLen = 0;
+
+      Comp = fdt_getprop (Fdt, SubOff, "compatible", &CompLen);
+      if (Comp != NULL && CompLen >= 8 &&
+          CompareMem (Comp, "ramoops", 7) == 0) {
+        RamoopsOffs[RamoopsCount++] = SubOff;
+      }
+    }
+
+    for (Idx = RamoopsCount; Idx > 0; Idx--) {
+      INT32 Off = RamoopsOffs[Idx - 1];
+      CONST CHAR8 *SubName = fdt_get_name (Fdt, Off, NULL);
+
+      Ret = fdt_setprop_string (Fdt, Off, "status", "disabled");
+      if (Ret != 0) {
+        DEBUG ((EFI_D_ERROR,
+                "BootLinux: failed disabling /reserved-memory/%a: %d\n",
+                SubName != NULL ? SubName : "<noname>", Ret));
+      } else {
+        DEBUG ((EFI_D_WARN,
+                "BootLinux: disabled /reserved-memory/%a for early-klog mode\n",
+                SubName != NULL ? SubName : "<noname>"));
+      }
     }
   }
 

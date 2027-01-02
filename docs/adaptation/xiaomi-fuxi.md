@@ -77,3 +77,4 @@ python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
 - 2027-01-02：定位并修复 `ArmConfigureMmu` 启用缓存后暴露 HOB 列表陈旧缓存行的问题；带探针镜像连续 11 次临时启动进入 PABL v3.1.0。
 - 2027-01-02：将 `pabl_fb_b` 写入设备并通过 PABL `oem boot-android` 启动 B 槽 Android 成功：`ro.boot.verifiedbootstate=green`、`ro.boot.vbmeta.device_state=locked`、`sys.boot_completed=1`，内核命令行包含 PABL 注入的参数，显示与触摸正常。
 - 2027-01-02：`ShareKeyMintInfoWithSPU()` 的 fuxi 特例通过新增 `PcdOemXiaomiSkipSpssShare`（默认 `FALSE`，仅 fuxi 置 `TRUE`）与 `OemPlatformShouldSkipSpssKeyMintShare()` 门控，避免 SPSS 协议回调跳转到无效地址；其他小米和 Lenovo 机型保持上游 SPSS 路径。
+- 2027-01-02：恢复  xA7000000 FD Reserved I 保留区，并在 ecord-early-klog=1 时同时禁用原厂 /reserved-memory 下的 amoops 节点后，新镜像通过 oem boot-android 13 秒内恢复 ADB，sys.boot_completed=1、erifiedbootstate=green、device_state=locked、当前槽位 B。
