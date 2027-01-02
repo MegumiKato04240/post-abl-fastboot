@@ -216,6 +216,7 @@ while [ "$#" -gt 0 ]; do
             ;;
         --include-experimental)
             LIST_FLAGS+=(--include-experimental)
+            shift
             ;;
         --list-targets)
             LIST_TARGETS=1
