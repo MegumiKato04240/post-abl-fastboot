@@ -24,12 +24,7 @@
 
 除平板设备 Xiaomi Pad 8 Pro（`sm8750/xiaomi-piano`，保持默认 `0`）外，以下全部小米手机机型均已启用 `PcdPablTopSafeAreaPx = 120` 顶部安全区（`verify.top_safe_area_px: 120`）以规避居中挖孔摄像头。
 
-- `sm8550/xiaomi-fuxi`（Xiaomi 13 / `fuxi` / 型号 `2211133C`，SM8550 / `KailuaPkg`）：
-  - 详细适配说明见 [Xiaomi 13 适配说明](xiaomi-fuxi.md)。
-  - 锁定 HyperOS `OS4.0.3.0.XMCCNXM`（Android 17）单一原厂固件基线，通过统一 `extract_dxe.py` 提取 64 个原厂 DXE 与 54 个 RawFiles。
-  - 采用最小侵入 Post-ABL 补丁策略（7 个驱动、14 处补丁点），针对 ADC 读取报错保留 `QcomChargerDxeLA` 项目编号回退，并在 `PmicDxe` 先于存储驱动加载的前提下省略 `GlinkDxe` 与 `QRKSDxe`。
-  - 实机验证（B 槽，NO_AVB 零空洞更名布局 `xbmeta_a` + `vbmeta_b`，尾随内核）：PABL-FB 菜单与 USB Fastboot 正常；`oem boot-android` 引导 `green` / `locked` Android 成功（`sys.boot_completed=1`，约 13 秒枚举 ADB）；`pabl_ota_bridge` 已部署且 `pabld` 正常运行；`record-early-klog` 开/关两种模式均可启动（`✅`）。
-  - 已知限制：测试机音量减键硬件失灵，`Vol Up + Vol Down`（`SCAN_ESC`）热键拦截未能实测；设备已处于 NO_AVB 回锁态，原厂 Fastboot 拒绝 `fastboot boot`，后续试机走 `pabl_fb` 刷写路径。
+- `sm8550/xiaomi-fuxi`（Xiaomi 13 / `fuxi` / 型号 `2211133C`，SM8550 / `KailuaPkg`）。详细说明见 [Xiaomi 13 适配说明](xiaomi-fuxi.md)。
 - `sm8550/xiaomi-nuwa`（Xiaomi 13 Pro / `nuwa` / 内部代号 `M2` / 型号 `2210132C`、`2210132G`，SM8550 / `KailuaPkg`）：
   - 锁定 HyperOS `OS3.0.3.0.WMBCNXM`（Android 16 / bootimage SDK 33）单一原厂固件基线；`uefi.elf`（`dfb74e8e...`）、`vendor_boot.img`（`f624763c...`）与 Android DTB（`Qualcomm Technologies, Inc. Kalama v2 SoC`，`2a1b58d9...`）的 SHA-256 均锁定在 `config/devices/sm8550/xiaomi-nuwa.json`。
   - 已实现：

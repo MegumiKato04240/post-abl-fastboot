@@ -2135,10 +2135,9 @@ PackOut:
 }
 
 /* A stock DTB ramoops node whose "reg" lies inside a memory region PABL
- * owns (e.g. fuxi "FD Reserved I" @ 0xA7000000, which the stock DTB also
- * exposes as ramoops@0xa7000000) would hand the kernel a window that PABL
- * already used for its own data. Such nodes must stay disabled on every
- * boot, not only when record-early-klog is enabled. */
+ * owns would hand the kernel a window that PABL already used for its own
+ * data. Such nodes must stay disabled on every boot, not only when
+ * record-early-klog is enabled. */
 STATIC BOOLEAN
 StockRamoopsNodeOverlapsPablMemory (IN VOID *Fdt)
 {

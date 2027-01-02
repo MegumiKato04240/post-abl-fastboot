@@ -290,10 +290,10 @@ OemPlatformShouldSkipSpssKeyMintShare (
   if (!FixedPcdGetBool (PcdOemXiaomiSkipSpssShare)) {
     return FALSE;
   }
-  /* fuxi NO_AVB post-ABL: the SPSS protocol interface is not a usable
-     function table on this firmware; calling through it branches to a
-     garbage address (observed 0xC2C39E20).  KeyMint RoT/BootState/VBH
-     are provisioned before this optional share. */
+  /* Some Xiaomi firmware does not expose a usable SPSS protocol
+     function table. KeyMint RoT/BootState/VBH are provisioned before
+     this optional share, so skip it when the device PCD enables this
+     compatibility path. */
   DEBUG ((EFI_D_ERROR,
           "OemXiaomi: skipping unusable SPSS KeyMint share\n"));
   return TRUE;
