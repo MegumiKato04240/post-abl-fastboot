@@ -2,6 +2,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/OemPlatformLib.h>
+#include <Library/PcdLib.h>
 #include <Library/PablI18n.h>
 #include <Library/PrintLib.h>
 #include <Protocol/SimpleTextIn.h>
@@ -279,4 +280,21 @@ OemPlatformGetFastbootHotkey (
           "OemXiaomi: PABL fastboot hotkey = VolUp+VolDown (SCAN_ESC=0x%x)\n",
           SCAN_ESC));
   return SCAN_ESC;
+}
+
+BOOLEAN
+OemPlatformShouldSkipSpssKeyMintShare (
+  VOID
+  )
+{
+  if (!FixedPcdGetBool (PcdOemXiaomiSkipSpssShare)) {
+    return FALSE;
+  }
+  /* fuxi NO_AVB post-ABL: the SPSS protocol interface is not a usable
+     function table on this firmware; calling through it branches to a
+     garbage address (observed 0xC2C39E20).  KeyMint RoT/BootState/VBH
+     are provisioned before this optional share. */
+  DEBUG ((EFI_D_ERROR,
+          "OemXiaomi: skipping unusable SPSS KeyMint share\n"));
+  return TRUE;
 }

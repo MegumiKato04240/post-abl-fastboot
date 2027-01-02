@@ -67,11 +67,13 @@ python3 scripts/verify_rebuilt_images.py --device-spec sm8550/xiaomi-fuxi
 修复位于 `src_overlay/MU_BASECORE/UefiCpuPkg/Library/ArmMmuLib/AArch64/ArmMmuLibCore.c`：在 `ArmConfigureMmu` 开启数据缓存和 MMU 前，对 `EfiMemoryBottom..EfiFreeMemoryBottom` 的 HOB 区域调用 `InvalidateDataCacheRange`。带阶段探针的验证镜像连续 11 次临时启动均进入 PABL v3.1.0，未再出现 HOB 表头损坏。
 ## 当前验证状态
 
-截至 2027 年 1 月 1 日：
+截至 2027 年 1 月 2 日：
 
 - 统一提取脚本已通过 64 个原厂 DXE（当时为 7 个驱动、13 处补丁）、54 个 RawFiles 与目标 Android DTB 的基线及哈希校验，并导出确定性最小种子包。
 - 初版纯 K70 补丁组合（12 点、加载 `ProjectInfoDxe`）在最新主线上干净构建通过：第 1 次临时启动成功（约 18 秒枚举 PABL USB，原生锁状态逻辑给出 `devinfo-part` / `unlocked=yes`，无需 `devinfo+abl` 补丁），但出现 ADC 错误，电压读数为零。第二次没能枚举 Fastboot，照片最后一行无法确定具体卡点。
 - 旧版 v2.1.0 HOB 诊断镜像首次及追加三次均成功。主线 `58dce8a` 两次未枚举 PABL Fastboot，设备回到 Android，用户观察到黄色日志。旧试机未留存异常寄存器。随后用 `412a324` 拍到充电初始化期间的 SPMI 访问异常。
 - HOB 回归测试可运行 `python3 scripts/fuxi/test_hob_walk.py --edk2-root "$WORK_DIR/mu_aloha_platforms"`。若 PlatformPeim 返回错误，PrePi 停止并显示 FAILED，此时需单独长按电源键恢复。
 - 在基于上游 `main`（`ef19302`，非浅克隆）的干净分支与独立 WSL ext4 构建工作区上完成 `--clean` 干净构建，`verify_rebuilt_images.py` 输出 `ALL VERIFICATION CHECKS PASSED.`。
-- 2027-01-02：定位并修复 `ArmConfigureMmu` 启用缓存后暴露 HOB 列表陈旧缓存行的问题；带探针镜像连续 11 次临时启动进入 PABL v3.1.0。尚未写入任何手机分区，NO_AVB 零空洞重命名（`xbmeta_a`）或 AVB2 透传所需的 ABL 兼容性仍需独立核实后再评估，当前仅适合通过 `fastboot boot` 做内存临时试机。
+- 2027-01-02：定位并修复 `ArmConfigureMmu` 启用缓存后暴露 HOB 列表陈旧缓存行的问题；带探针镜像连续 11 次临时启动进入 PABL v3.1.0。
+- 2027-01-02：将 `pabl_fb_b` 写入设备并通过 PABL `oem boot-android` 启动 B 槽 Android 成功：`ro.boot.verifiedbootstate=green`、`ro.boot.vbmeta.device_state=locked`、`sys.boot_completed=1`，内核命令行包含 PABL 注入的参数，显示与触摸正常。
+- 2027-01-02：`ShareKeyMintInfoWithSPU()` 的 fuxi 特例通过新增 `PcdOemXiaomiSkipSpssShare`（默认 `FALSE`，仅 fuxi 置 `TRUE`）与 `OemPlatformShouldSkipSpssKeyMintShare()` 门控，避免 SPSS 协议回调跳转到无效地址；其他小米和 Lenovo 机型保持上游 SPSS 路径。

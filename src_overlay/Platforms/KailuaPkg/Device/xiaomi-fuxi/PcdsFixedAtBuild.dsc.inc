@@ -1,4 +1,5 @@
 [PcdsFixedAtBuild.common]
+  gQcomTokenSpaceGuid.PcdOemXiaomiSkipSpssShare|TRUE
   # The stock v4 boot image contains only the kernel.
 
   gArmTokenSpaceGuid.PcdSystemMemorySize|0x300000000        # 12GB baseline (RamPartitionDxe probes full RAM)
